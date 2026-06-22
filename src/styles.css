@@ -1,0 +1,128 @@
+@import "tailwindcss" source(none);
+@source "../src";
+@import "tw-animate-css";
+@import "@fontsource-variable/vazirmatn";
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+  --font-sans: "Vazirmatn Variable", ui-sans-serif, system-ui, sans-serif;
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --radius-2xl: calc(var(--radius) + 8px);
+  --radius-3xl: calc(var(--radius) + 12px);
+
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+
+  /* Movement-health semantic palette */
+  --color-safe: var(--safe);
+  --color-caution: var(--caution);
+  --color-risk: var(--risk);
+  --color-danger: var(--danger);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-hairline: var(--hairline);
+}
+
+:root {
+  --radius: 1rem;
+
+  /* Neon Guardian dark theme */
+  --background: oklch(0.16 0.02 240);
+  --foreground: oklch(0.98 0 0);
+
+  --surface: oklch(0.20 0.02 240);
+  --surface-2: oklch(0.24 0.02 240);
+  --hairline: oklch(1 0 0 / 8%);
+
+  --card: oklch(0.20 0.02 240);
+  --card-foreground: oklch(0.98 0 0);
+  --popover: oklch(0.20 0.02 240);
+  --popover-foreground: oklch(0.98 0 0);
+
+  --primary: oklch(0.82 0.16 185);                /* neon teal */
+  --primary-foreground: oklch(0.16 0.02 240);
+
+  --secondary: oklch(0.28 0.02 240);
+  --secondary-foreground: oklch(0.98 0 0);
+  --muted: oklch(0.28 0.02 240);
+  --muted-foreground: oklch(0.72 0.02 240);
+  --accent: oklch(0.82 0.16 185);
+  --accent-foreground: oklch(0.16 0.02 240);
+
+  --safe: oklch(0.78 0.18 150);                   /* green */
+  --caution: oklch(0.82 0.16 85);                 /* yellow */
+  --risk: oklch(0.74 0.17 50);                    /* orange */
+  --danger: oklch(0.66 0.22 25);                  /* red */
+  --destructive: oklch(0.66 0.22 25);
+  --destructive-foreground: oklch(0.98 0 0);
+
+  --border: oklch(1 0 0 / 8%);
+  --input: oklch(1 0 0 / 10%);
+  --ring: oklch(0.82 0.16 185);
+}
+
+@layer base {
+  * { border-color: var(--color-border); }
+  html, body {
+    background-color: var(--color-background);
+    color: var(--color-foreground);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+  }
+  body { direction: rtl; }
+  h1, h2, h3, h4 { font-weight: 700; letter-spacing: -0.01em; }
+}
+
+@utility glass {
+  background: color-mix(in oklab, var(--color-surface) 65%, transparent);
+  backdrop-filter: blur(20px) saturate(140%);
+  border: 1px solid var(--color-hairline);
+}
+
+@utility glow-primary {
+  box-shadow: 0 0 24px color-mix(in oklab, var(--color-primary) 35%, transparent);
+}
+@utility glow-danger {
+  box-shadow: 0 0 28px color-mix(in oklab, var(--color-danger) 40%, transparent);
+}
+@utility glow-safe {
+  box-shadow: 0 0 24px color-mix(in oklab, var(--color-safe) 35%, transparent);
+}
+
+@keyframes pulse-ring {
+  0%, 100% { transform: scale(1); opacity: 0.7; }
+  50% { transform: scale(1.15); opacity: 0.2; }
+}
+@keyframes breathe {
+  0%, 100% { opacity: 0.6; }
+  50% { opacity: 1; }
+}
+@keyframes drift {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-6px); }
+}
+
+.animate-pulse-ring { animation: pulse-ring 2s cubic-bezier(0.4,0,0.6,1) infinite; }
+.animate-breathe { animation: breathe 3s ease-in-out infinite; }
+.animate-drift { animation: drift 5s ease-in-out infinite; }

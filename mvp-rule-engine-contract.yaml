@@ -1,0 +1,353 @@
+# =============================================================================
+# MVP Rule Engine Contract — HarekatBan / Climbing
+# Status: DRAFT v0.1 — thresholds are TESTABLE DEFAULTS pending the video test.
+# Principle: in live alerting, SILENCE is better than a WRONG alert.
+# Landmark indices = MediaPipe Pose (BlazePose 33).
+# Product language: "high-risk movement pattern" / "pressure risk increased" —
+#   never "definitive injury" / "this move causes injury".
+# This is a CONTRACT, not production code. No monorepo yet.
+# =============================================================================
+
+global_policy:
+  sport: climbing
+  landmark_model: mediapipe_pose_33     # fallback movenet_coco17 (no toe/heel)
+  # ----- silence-first fallback applied to EVERY audio rule -----
+  audio_fallback_rule: >
+    If any required landmark confidence < gate, OR occlusion/dropout detected,
+    OR camera angle invalid for the metric, OR the pattern could be a legitimate
+    climbing technique (see normal_climbing_exceptions), THEN the rule MUST NOT
+    fire audio. It may show a low-key VISUAL cue if applicable; otherwise stay SILENT.
+  audio_frequency_defaults:        # PENDING_VALIDATION — implement as config
+    min_gap_between_audio_s: 25          # range 20-30
+    max_audio_per_minute: 3
+    max_audio_per_route: 6               # range 5-7
+    same_rule_repeat_cooldown_s: 90      # after 2 consecutive same-rule alerts
+  hard_silence_conditions:               # global; overrides any rule
+    - mean_pose_confidence_below: 0.5
+    - low_confidence_only_show: camera_framing_guidance   # no risk alert
+    - user_state_in: [rest, chalk_up, shake_out]          # suppress technical audio
+    - committed_move_or_crux_frame: true                  # never interrupt
+  visual_policy:
+    channels: [joint_halo, body_heatmap, base_of_support_overlay, overall_safety_ring]
+    no_frequency_cap: true               # ambient, non-intrusive
+    debounce_frames: 8
+  tone: advisory_coach_like              # never urgent-alarm
+
+# =============================================================================
+# AUDIO RULES (3) — strictest gating
+# =============================================================================
+rules:
+
+  - rule_id: RC-ELB-01
+    name: Static bent-arm load
+    sport: climbing
+    alert_channel: audio
+    required_landmarks: [11,12,13,14,15,16]      # shoulders, elbows, wrists
+    derived_metrics:
+      elbow_angle_l: angle(11,13,15)
+      elbow_angle_r: angle(12,14,16)
+      com_vertical_velocity: d/dt(y(mid(11,12,23,24)))
+      pct_time_bent: rolling_fraction(min(elbow_angle) < 120deg, window=10s)
+    confidence_gate: all required landmarks >= 0.65
+    visibility_gate: both arms' shoulder+elbow+wrist visible >= 0.65 for whole window
+    context_gate: >
+      Fire ONLY when min(elbow_angle) < 120deg AND com_vertical_velocity ~ 0
+      (no active pull) AND no active reach detected AND sustained.
+    do_not_alert_conditions:
+      - any required landmark < 0.65 -> silent
+      - sleeve occludes elbow/forearm -> silent
+      - com moving vertically (active pull) -> silent
+      - active reach in progress -> silent
+      - crux/committed-move frame -> silent
+    normal_climbing_exceptions:
+      - bent arm during an active pull, lock-off, or dynamic initiation
+      - momentary bent arm while clipping or adjusting
+    debounce_requirement: 8 consecutive qualifying frames
+    duration_threshold: sustained_static_bent >= 4s
+    minimum_frames: 8
+    cooldown_after_alert: 30s (rule), 90s if 2 consecutive
+    alert_frequency_limit: max 1/30s; <=2 per route
+    false_positive_risk: high_raw -> low_gated
+    trust_risk: low
+    live_alert_verdict: LIVE_AUDIO_OK
+    visual_overlay_instruction: yellow halo on the bent elbow + small "straight arm" icon
+    persian_audio_cue: "روی بازوی صاف استراحت کن؛ با آرنج خم آویزون نمون."
+    data_to_store: [timestamp, elbow_angle_l, elbow_angle_r, pct_time_bent, dwell_s, confidence, fired_bool, suppressed_reason]
+    report_summary_text: "این جلسه X% از زمان ایستا روی بازوی خم بودی؛ N فرصت استراحت روی بازوی صاف از دست رفت."
+    version: 0.1
+    status: pending_validation
+
+  - rule_id: RC-DWELL-01
+    name: Pump-without-rest pattern
+    sport: climbing
+    alert_channel: audio
+    required_landmarks: [11,12,13,14,15,16,23,24]   # arms + hips for shake-out detection
+    derived_metrics:
+      hip_center: mid(23,24)
+      dwell_s: time_since_significant_limb_displacement
+      shakeout_detected: alternating_arm_motion(below_waist <-> overhead) OR hand_open_close
+      arm_bent: min(elbow_angle) < 120deg
+      fluency_after: jerk(hip_center) trend after dwell
+    confidence_gate: arms + hip pair >= 0.6
+    visibility_gate: hip pair visible >= 0.6 (harness may occlude -> if < 0.6, silent)
+    context_gate: >
+      Fire ONLY when stationary > dwell_threshold AND arm_bent AND shakeout NOT detected
+      AND fluency degrading. A rest/shake-out/chalk-up = healthy -> never fire.
+    do_not_alert_conditions:
+      - shakeout_detected (=resting) -> silent
+      - straight-arm skeletal rest -> silent
+      - route-reading pause early in climb -> silent
+      - recovering then resuming smoothly -> silent
+      - hip pair < 0.6 (harness occlusion) -> silent
+    normal_climbing_exceptions:
+      - deliberate rest, shake-out, chalk-up, G-Tox on a good hold
+      - route-reading stationary pause
+    debounce_requirement: dwell window 8-12s with no recovery behavior
+    duration_threshold: dwell >= 8s without shake-out
+    minimum_frames: sustained over window (not single frame)
+    cooldown_after_alert: 30s; 90s if 2 consecutive
+    alert_frequency_limit: max 1/30s; <=2 per route
+    false_positive_risk: high_raw -> low_gated
+    trust_risk: low
+    live_alert_verdict: LIVE_AUDIO_OK
+    visual_overlay_instruction: subtle "pump" indicator on forearms; dwell timer
+    persian_audio_cue: "خیلی طولانی موندی؛ اگه رست نمی‌کنی، حرکت بعدی رو برو."
+    data_to_store: [timestamp, dwell_s, shakeout_bool, arm_bent_bool, fluency_trend, confidence, fired_bool, suppressed_reason]
+    report_summary_text: "N بار بدون استراحت طولانی روی دیوار ماندی که می‌توانست به پامپ منجر شود."
+    version: 0.1
+    status: pending_validation
+
+  - rule_id: RC-HIP-01
+    name: Uncontrolled barn-door
+    sport: climbing
+    alert_channel: audio_conditional        # demote to visual if harness bias too large
+    required_landmarks: [11,12,23,24,27,28]   # shoulders, hips, ankles
+    derived_metrics:
+      hip_center: mid(23,24)
+      feet_mid: mid(27,28)
+      lateral_offset: abs(x(hip_center) - x(feet_mid)) / shoulder_width   # IMAGE-PLANE only
+      offset_growing: d/dt(lateral_offset) > 0
+      trunk_rotating_off_wall: shoulder_line vs hip_line angular change
+      counter_limb_extended: any free leg extended as counterbalance (=flag)
+    confidence_gate: hips 23/24 >= 0.7 AND ankles >= 0.7
+    visibility_gate: hip pair >= 0.7 (HARNESS RISK — if < 0.7, silent)
+    context_gate: >
+      Fire ONLY when trunk_rotating_off_wall AND offset_growing AND
+      NOT counter_limb_extended AND NOT a launch/dyno AND climber static/struggling.
+    do_not_alert_conditions:
+      - counter_limb_extended (=intentional flag) -> silent
+      - committed dyno / dynamic launch -> silent
+      - hip pair < 0.7 (harness occlusion) -> silent OR visual-only
+      - crux frame -> silent
+      - camera angle invalid (use image-plane horizontal only) -> visual-only
+    normal_climbing_exceptions:
+      - intentional flag (free leg as counterbalance)
+      - dynamic move / dyno that throws COM off base by design
+    debounce_requirement: 10-12 consecutive frames (~0.35s) of growing offset
+    duration_threshold: offset growth sustained ~0.35s
+    minimum_frames: 10
+    cooldown_after_alert: 25s; 90s if 2 consecutive
+    alert_frequency_limit: max 1/25s; <=2 per route
+    false_positive_risk: medium (gated)
+    trust_risk: medium
+    live_alert_verdict: LIVE_AUDIO_OK (CONDITIONAL on harness-bias validation; else LIVE_VISUAL_ONLY)
+    visual_overlay_instruction: plumb-line from COM + green base-of-support zone; flash on trunk if barn-door
+    persian_audio_cue: "وزنت داره از روی پاها می‌ره؛ هیپ رو بچرخون به دیوار."
+    data_to_store: [timestamp, lateral_offset, offset_growth, trunk_rotation, counter_limb_bool, hip_confidence, fired_bool, suppressed_reason]
+    report_summary_text: "N بار وزنت از روی پاها خارج شد (barn-door)؛ درگیر کردن پا کمک می‌کند."
+    version: 0.1
+    status: pending_validation_harness_bias
+
+# =============================================================================
+# VISUAL RULES (ambient, non-intrusive)
+# =============================================================================
+
+  - rule_id: RC-HIP-01b
+    name: Weight drifting off feet (balance)
+    sport: climbing
+    alert_channel: visual
+    required_landmarks: [11,12,23,24,27,28]
+    derived_metrics:
+      lateral_com_offset: image-plane horizontal offset of hip_center from feet_mid
+    confidence_gate: hips+ankles >= 0.7
+    visibility_gate: hip pair >= 0.7
+    context_gate: show overlay when offset grows AND no counter-limb (flag)
+    do_not_alert_conditions: [low hip confidence, flag detected, dynamic move]
+    normal_climbing_exceptions: [intentional flag, dynamic reach]
+    debounce_requirement: 10 frames
+    duration_threshold: n/a (ambient)
+    minimum_frames: 10
+    cooldown_after_alert: n/a
+    alert_frequency_limit: ambient (no audio)
+    false_positive_risk: medium
+    trust_risk: medium
+    live_alert_verdict: LIVE_VISUAL_ONLY
+    visual_overlay_instruction: plumb-line from COM + green base-of-support zone (turns amber as offset grows)
+    persian_audio_cue: none (visual only)
+    data_to_store: [timestamp, lateral_com_offset, confidence]
+    report_summary_text: "میانگین کنترل تعادل (وزن روی پاها) این جلسه نمایش داده می‌شود."
+    version: 0.1
+    status: pending_validation
+
+  - rule_id: RC-FOOT-01
+    name: Repeated foot repositioning (quiet feet)
+    sport: climbing
+    alert_channel: visual
+    required_landmarks: [27,28,31,32]
+    derived_metrics:
+      ankle_jitter: rolling velocity/jitter of ankle+toe
+      reposition_count: count of placements per hold per move
+    confidence_gate: ankles+toes >= 0.7
+    visibility_gate: feet visible >= 0.7
+    context_gate: show when reposition_count >= 3 on one hold within a move
+    do_not_alert_conditions: [feet occluded, single deliberate adjustment, dynamic foot-swap]
+    normal_climbing_exceptions: [one precise re-set, deliberate foot-swap]
+    debounce_requirement: event-based (>=3 in <4s)
+    duration_threshold: n/a
+    minimum_frames: n/a
+    cooldown_after_alert: n/a
+    alert_frequency_limit: ambient (no audio)
+    false_positive_risk: medium
+    trust_risk: low
+    live_alert_verdict: LIVE_VISUAL_ONLY
+    visual_overlay_instruction: subtle "quiet feet" indicator + reposition counter on the foothold
+    persian_audio_cue: none (visual only)
+    data_to_store: [timestamp, reposition_count, ankle_jitter, confidence]
+    report_summary_text: "امتیاز «پای آرام»: میانگین تعداد جابجایی پا روی هر گیره."
+    version: 0.1
+    status: pending_validation
+
+  - rule_id: RC-SAFE-RING
+    name: Overall movement-safety ring
+    sport: climbing
+    alert_channel: visual
+    required_landmarks: aggregate (whole skeleton)
+    derived_metrics:
+      safety_state: aggregate(green|yellow|orange|red) from active visual signals + confidence
+    confidence_gate: mean pose confidence drives ring opacity; low conf -> grey "tracking weak"
+    visibility_gate: n/a (ambient)
+    context_gate: always visible (ambient)
+    do_not_alert_conditions: low confidence -> grey/neutral, never red on bad tracking
+    normal_climbing_exceptions: n/a
+    debounce_requirement: 8 frames smoothing
+    duration_threshold: n/a
+    minimum_frames: n/a
+    cooldown_after_alert: n/a
+    alert_frequency_limit: ambient (no audio)
+    false_positive_risk: low
+    trust_risk: low
+    live_alert_verdict: LIVE_VISUAL_ONLY
+    visual_overlay_instruction: calm color ring around the body (green=safe...red=high-risk); grey when tracking weak
+    persian_audio_cue: none (visual only)
+    data_to_store: [timestamp, safety_state, mean_confidence]
+    report_summary_text: "درصد زمان در وضعیت سبز/زرد/نارنجی این جلسه."
+    version: 0.1
+    status: pending_validation
+
+# =============================================================================
+# REPORT-ONLY RULES (after the attempt)
+# =============================================================================
+
+  - rule_id: RC-FLU-01
+    name: Movement fluency decline
+    sport: climbing
+    alert_channel: report_only
+    required_landmarks: [23,24]
+    derived_metrics: {fluency: jerk_or_entropy(hip_center) vs per-user baseline}
+    confidence_gate: hip-center >= 0.6
+    visibility_gate: n/a
+    context_gate: computed as whole-attempt aggregate
+    do_not_alert_conditions: n/a (not live)
+    normal_climbing_exceptions: pauses for reading/resting lower fluency legitimately
+    debounce_requirement: n/a
+    duration_threshold: n/a
+    minimum_frames: whole attempt
+    cooldown_after_alert: n/a
+    alert_frequency_limit: n/a
+    false_positive_risk: high (live) / n/a (report)
+    trust_risk: low
+    live_alert_verdict: REPORT_ONLY
+    visual_overlay_instruction: post-session fluency wave + session-over-session comparison
+    persian_audio_cue: none
+    data_to_store: [attempt_id, fluency_score, baseline, delta]
+    report_summary_text: "روانی حرکت تو نسبت به جلسهٔ قبل بهتر/مشابه/کمتر شده است."
+    version: 0.1
+    status: pending_validation
+
+  - rule_id: RC-KNE-03
+    name: Heel-hook reach-off
+    sport: climbing
+    alert_channel: report_only
+    required_landmarks: [11,12,23,24,25,26,27,28]
+    derived_metrics: {heel_above_hip: y(heel) > y(hip), sudden_arm_extension: bool}
+    confidence_gate: hip-knee-ankle + ankle >= 0.7
+    visibility_gate: leg visible >= 0.7
+    context_gate: post-attempt flag of the moment
+    do_not_alert_conditions: n/a (not live; injury is split-second)
+    normal_climbing_exceptions: controlled heel-hooks are core technique
+    debounce_requirement: event + 5 frames confirm
+    duration_threshold: n/a
+    minimum_frames: 5
+    cooldown_after_alert: n/a
+    alert_frequency_limit: n/a
+    false_positive_risk: medium
+    trust_risk: medium
+    live_alert_verdict: REPORT_ONLY
+    visual_overlay_instruction: post-session highlight of heel-hook reach-off moments
+    persian_audio_cue: none
+    data_to_store: [timestamp, heel_above_hip, arm_extension, leg_confidence]
+    report_summary_text: "N لحظهٔ هیل‌هوک با کشش ناگهانی دست؛ نکتهٔ prehab زانو ضمیمه است."
+    version: 0.1
+    status: pending_validation
+
+  - rule_id: RC-KNE-02
+    name: Deep drop-knee / high-step flexion
+    sport: climbing
+    alert_channel: report_only
+    required_landmarks: [23,24,25,26,27,28]
+    derived_metrics: {knee_flexion: angle(hip,knee,ankle)}
+    confidence_gate: hip-knee-ankle >= 0.65
+    visibility_gate: leg visible >= 0.65
+    context_gate: cumulative-load insight (not live)
+    do_not_alert_conditions: n/a
+    normal_climbing_exceptions: deep flexion is often the intended beta
+    debounce_requirement: event + 5 frames
+    duration_threshold: n/a
+    minimum_frames: 5
+    cooldown_after_alert: n/a
+    alert_frequency_limit: n/a
+    false_positive_risk: medium
+    trust_risk: low
+    live_alert_verdict: REPORT_ONLY
+    visual_overlay_instruction: post-session deep-flexion-under-load count
+    persian_audio_cue: none
+    data_to_store: [timestamp, knee_flexion_min, under_load_bool]
+    report_summary_text: "N حرکت با فلکشن عمیق زانو زیر بار؛ گرم‌کردن و کنترل توصیه می‌شود."
+    version: 0.1
+    status: pending_validation
+
+  - rule_id: RC-FIN-01
+    name: Foot-cut count and swing magnitude
+    sport: climbing
+    alert_channel: report_only
+    required_landmarks: [23,24,27,28,31,32]
+    derived_metrics: {foot_cut_event: both feet leave support, swing_magnitude: lateral COM excursion}
+    confidence_gate: both ankles >= 0.7
+    visibility_gate: feet visible >= 0.7
+    context_gate: post-attempt count + magnitude
+    do_not_alert_conditions: n/a (not live)
+    normal_climbing_exceptions: intentional cuts (dynos, campus, drills) are standard
+    debounce_requirement: reject 1-2 occluded frames
+    duration_threshold: n/a
+    minimum_frames: event
+    cooldown_after_alert: n/a
+    alert_frequency_limit: n/a
+    false_positive_risk: high (live) / n/a (report)
+    trust_risk: medium
+    live_alert_verdict: REPORT_ONLY
+    visual_overlay_instruction: post-session foot-cut count + swing-magnitude distribution
+    persian_audio_cue: none
+    data_to_store: [timestamp, foot_cut_bool, swing_magnitude, ankle_confidence]
+    report_summary_text: "N بار foot-cut؛ بزرگیِ نوسان نشان می‌دهد چقدر کنترل‌شده بوده‌اند."
+    version: 0.1
+    status: pending_validation

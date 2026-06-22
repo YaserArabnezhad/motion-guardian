@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Coach / Physio Validation Annotation (per video)",
+  "description": "One JSON file per video, named <video_stem>.json placed in tools/validation/annotations/. Contains a list of labeled time intervals used to compute precision / false-positive for each rule. Keep it simple — start with a few intervals per video.",
+  "type": "object",
+  "properties": {
+    "video": {"type": "string", "description": "video filename"},
+    "annotator_role": {"type": "string", "enum": ["coach", "physio", "technical"]},
+    "annotations": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "start_s": {"type": "number"},
+          "end_s": {"type": "number"},
+          "label": {"type": "string", "enum": ["risk", "legit_technique", "user_state"]},
+          "rule_id": {"type": ["string", "null"], "description": "which rule this interval pertains to, or null for any"},
+          "technique_type": {"type": "string", "description": "e.g. flag, rest, lock_off, dyno, foot_swap, shake_out, chalk_up, crux"},
+          "body_region": {"type": "string"},
+          "risk_level": {"type": "string", "enum": ["green", "yellow", "orange", "red"]},
+          "disruption_if_alerted": {"type": "string", "enum": ["low", "medium", "high"]},
+          "note": {"type": "string"}
+        },
+        "required": ["start_s", "end_s", "label"]
+      }
+    }
+  },
+  "required": ["video", "annotations"],
+  "examples": [
+    {
+      "video": "athlete01_vertical_harness_headon.mp4",
+      "annotator_role": "coach",
+      "annotations": [
+        {"start_s": 12.0, "end_s": 18.5, "label": "risk", "rule_id": "RC-ELB-01", "body_region": "elbow", "risk_level": "yellow", "note": "hanging on bent arms, no progress"},
+        {"start_s": 22.0, "end_s": 27.0, "label": "legit_technique", "rule_id": "RC-ELB-01", "technique_type": "lock_off", "disruption_if_alerted": "high", "note": "hard lock-off, bent arm is correct"},
+        {"start_s": 40.0, "end_s": 47.0, "label": "user_state", "technique_type": "rest", "note": "shake-out on jug"},
+        {"start_s": 55.0, "end_s": 57.0, "label": "risk", "rule_id": "RC-HIP-01", "body_region": "hip_pelvis", "risk_level": "orange", "note": "uncontrolled barn-door, no counter-flag"},
+        {"start_s": 61.0, "end_s": 63.0, "label": "legit_technique", "rule_id": "RC-HIP-01", "technique_type": "flag", "disruption_if_alerted": "high", "note": "intentional flag, COM off base on purpose"}
+      ]
+    }
+  ]
+}

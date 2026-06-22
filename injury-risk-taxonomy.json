@@ -1,0 +1,75 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "HarekatBan Injury / Risk Taxonomy",
+  "version": "0.1.0",
+  "language_note": "Product language: 'high-risk movement pattern', NOT 'injury diagnosis'. This taxonomy codes risk patterns and (optionally) post-hoc injury records; it does not predict or diagnose injury.",
+  "adopted_standards": {
+    "diagnosis_codes": "OSIICS v16 (John Orchard) - free with acknowledgement, commercial permitted; map to ICD-11",
+    "classification_dimensions": "IOC Consensus Statement 2020 (STROBE-SIIS)",
+    "severity_climbing": "UIAA MedCom Rec. No. 17 (IIC 0-7)",
+    "severity_finger_pulley": "Schoffl Pulley Grade I-IV",
+    "interop": "ICD-11 (CC BY-ND: map, do not fork)"
+  },
+  "enums": {
+    "body_region": ["finger","hand","wrist","forearm","elbow","shoulder","scapula","lumbar_spine","hip_pelvis","knee","lower_leg","ankle","foot"],
+    "injury_type": ["pulley_sprain","tendon_strain","ligament_sprain","labral","meniscal","cartilage","muscle_strain","tendinopathy","joint_capsule","fracture","contusion","epicondylosis","tfcc"],
+    "mechanism": ["crimp_load","dynamic_catch","foot_cut","lock_off","overgrip","high_step","drop_knee","heel_hook","mantle","fall_landing","overuse_cumulative","barn_door"],
+    "onset": ["sudden","gradual_overuse"],
+    "recurrence": ["new","recurrent","exacerbation"],
+    "laterality": ["left","right","bilateral","na"],
+    "pose_confidence": ["strong","proxy","not_observable"],
+    "severity_uiaa_iic": [0,1,2,3,4,5,6,7],
+    "severity_pulley_grade": ["I","II","III","IV"]
+  },
+  "data_model": {
+    "RiskPattern": {
+      "description": "Core proprietary asset: a high-risk movement pattern the rule engine can flag.",
+      "fields": {
+        "risk_pattern_id": "string (PK)",
+        "label_fa": "string (short human cue)",
+        "body_region": "enum body_region",
+        "associated_mechanism": "enum mechanism",
+        "associated_injury_types": "array<enum injury_type> (informational link only)",
+        "pose_confidence": "enum pose_confidence",
+        "mvp_included": "boolean",
+        "evidence_refs": "array<string> (citation keys)"
+      }
+    },
+    "InjuryRecord": {
+      "description": "OPTIONAL post-hoc record (e.g., user-reported). Coded by standards, never inferred by the product.",
+      "fields": {
+        "osiics_code": "string",
+        "icd11_code": "string",
+        "body_region": "enum body_region",
+        "injury_type": "enum injury_type",
+        "mechanism": "enum mechanism",
+        "onset": "enum onset",
+        "severity_uiaa_iic": "enum severity_uiaa_iic",
+        "severity_pulley_grade": "enum severity_pulley_grade | null",
+        "laterality": "enum laterality",
+        "recurrence": "enum recurrence",
+        "date": "date"
+      }
+    },
+    "ExposureRecord": {
+      "description": "IOC exposure dimension - denominator for injuries/1000h style metrics.",
+      "fields": {
+        "session_id": "string",
+        "climbing_minutes": "number",
+        "n_attempts": "integer",
+        "date": "date"
+      }
+    }
+  },
+  "body_region_knowledge_base_refs": {
+    "finger": ["Schoffl_Miro_PubMed_33966972","ClimbingDoctor_pulley","PIP_angle_PMC11048272"],
+    "wrist": ["Schoffl_2023_AJSM","ClimbingDoctor_TFCC","HoopersBeta_TFCC"],
+    "elbow": ["trainingforclimbing_medial_epicondylitis","Springer_elbow_chapter","ClimbingDoctor_biceps"],
+    "shoulder": ["HoopersBeta_SIS","ClimbingDoctor_SLAP","ClimbingDoctor_instability"],
+    "scapula": ["scapular_dyskinesis_PMC4765819","ClimbingDoctor_scapular","HoopersBeta_dyskinesis"],
+    "lumbar_spine": ["Frontiers_youth_LBP","ClimbingDoctor_LBP","ClimbingDoctor_overhang_core"],
+    "hip_pelvis": ["Climbing_com_hips","Boulderflash_positioning","Schoffl_Ehiogu_hamstring"],
+    "knee": ["Lutter_Popp_Schoffl_PMC5954325","ClimbingDoctor_heelhook","HoopersBeta_lateral_knee"],
+    "foot": ["Frontiers_ArtOfFalling_PMC12312403","ClimbingDoctor_landing","Climbing_com_footwork"]
+  }
+}

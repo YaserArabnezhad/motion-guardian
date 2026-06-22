@@ -1,0 +1,120 @@
+# HarekatBan — MVP Rule Engine spec (declarative)
+# Scope: single head-on phone camera, real lighting/clothing, on-device.
+# Product language: flags "high-risk movement patterns" — never injury diagnosis.
+# Landmark indices = MediaPipe Pose (BlazePose 33). COCO-17 equivalents work except toe/heel.
+#
+# Global feasibility gates (apply to every rule unless overridden):
+global:
+  landmark_model: mediapipe_pose_33      # or movenet_coco17
+  min_visibility: 0.65                    # every required landmark must meet this
+  debounce_frames: 8                      # consecutive qualifying frames before firing (~0.27s @30fps)
+  reset_on_dropout: true                  # if any required landmark < min_visibility mid-window, reset counter
+  camera: head_on_tripod_3to5m_full_body
+  severity_colors: [green, yellow, orange, red]
+  claim_boundary: "image-plane / relative signals only; no depth or 3D-rotation claims"
+
+rules:
+  - id: bent_arm_overuse
+    title_fa: "بازوی خم مزمن"
+    body_region: elbow
+    mechanism: overuse_cumulative
+    pose_confidence: strong
+    indicator: "elbow flexion angle (shoulder-elbow-wrist); flag when %time below 120deg exceeds threshold or continuous dwell below 100deg"
+    landmarks: [11, 12, 13, 14, 15, 16]   # shoulders, elbows, wrists
+    compute:
+      elbow_angle_l: "angle(11,13,15)"
+      elbow_angle_r: "angle(12,14,16)"
+      trigger: "rolling_pct(min(elbow_angle_l,elbow_angle_r) < 120) > 0.6  OR  continuous(min<100) >= 3s"
+    severity: yellow
+    visual_overlay: "yellow halo on elbow + 'straight arm' icon"
+    audio_cue_fa: "روی بازوی صاف استراحت کن؛ از آویزون موندن با آرنج خم پرهیز کن"
+    evidence: [trainingforclimbing_medial_epicondylitis, Springer_elbow_chapter]
+    mvp_reason: "in-plane elbow angle is robust head-on; common correctable overuse driver"
+
+  - id: passive_shoulder_shrug
+    title_fa: "شانهٔ غیرفعال / shrug"
+    body_region: shoulder
+    mechanism: lock_off
+    pose_confidence: strong
+    indicator: "shrug index = vertical(shoulder->ear) normalized by torso length; flag when shoulder rises toward ear; passive-drop = elevation + downward COM velocity with extended elbow"
+    landmarks: [7, 8, 11, 12, 23, 24]     # ears, shoulders, hips(normalize)
+    compute:
+      torso_len: "dist(mid(11,12), mid(23,24))"
+      shrug_index_l: "(y(11)-y(7))/torso_len"
+      shrug_index_r: "(y(12)-y(8))/torso_len"
+      trigger: "min(shrug_index_l,shrug_index_r) < threshold"
+    severity: yellow
+    visual_overlay: "'shoulders down & back' arrow + yellow halo on shoulder"
+    audio_cue_fa: "شانه‌ت رو فعال کن؛ پایین و عقب، آویزون نمون"
+    evidence: [HoopersBeta_SIS, ClimbingDoctor_scapular]
+    mvp_reason: "head-on robust; shoulder is 2nd overuse region; simple cue"
+
+  - id: foot_cut_and_noisy_feet
+    title_fa: "foot-cut و پای بی‌قرار"
+    body_region: foot
+    mechanism: foot_cut
+    pose_confidence: strong   # foot-cut strong; finger-load is only an indirect proxy (do not claim finger view)
+    indicator: "both feet leave support + lateral COM swing = foot-cut (finger-load spike proxy); high ankle/toe jitter + reposition count = noisy feet"
+    landmarks: [23, 24, 27, 28, 31, 32]   # hips, ankles, toes
+    compute:
+      feet_off: "visibility-weighted both ankles/toes leave prior support region"
+      com_swing: "lateral velocity of mid(23,24) above threshold"
+      foot_cut_event: "feet_off AND com_swing"
+      noisy_feet: "rolling_jitter(27,28,31,32) > threshold OR reposition_count > N per move"
+    severity: orange   # foot-cut on small holds is a sharp risk moment
+    visual_overlay: "flash on feet at cut + 'quiet feet' counter"
+    audio_cue_fa: "پاها رو آروم بذار، نه با ضربه؛ پاها رو درگیر نگه دار"
+    evidence: [TheWayUp_feet_accuracy_90pct, Frontiers_ArtOfFalling_PMC12312403, ClimbingDoctor_landing]
+    mvp_reason: "feet are the most reliable keypoints in climbing; only ethical proxy to finger-load without claiming to see fingers"
+
+  - id: prolonged_dwell_low_fluency
+    title_fa: "مکث طولانی / افت روانی حرکت"
+    body_region: forearm   # overuse / fatigue proxy
+    mechanism: overuse_cumulative
+    pose_confidence: strong
+    indicator: "long dwell on a limb (low inter-frame displacement) and/or rising jerk/entropy of hip-center trajectory vs user's own baseline"
+    landmarks: [23, 24]                    # hip center tracked over time
+    compute:
+      hip_center: "mid(23,24)"
+      dwell: "low displacement of limbs over window > T seconds"
+      fluency: "jerk_or_entropy(hip_center) relative to per-user baseline"
+      trigger: "dwell > T  OR  fluency worse than baseline by margin"
+    severity: yellow
+    visual_overlay: "'movement fluency' bar + dwell indicator"
+    audio_cue_fa: "خیلی طولانی موندی؛ یه موقعیت استراحت پیدا کن — روان‌تر حرکت کن"
+    evidence: [Sibella_jerk_fluency, MDPI_Sensors_8216, CS231n_climbing_pose]
+    mvp_reason: "view-agnostic and robust; directly feeds the 'growth / better than last session' metric"
+
+  - id: com_offset_barn_door
+    title_fa: "انحراف افقی وزن از پاها (barn-door)"
+    body_region: hip_pelvis
+    mechanism: barn_door
+    pose_confidence: strong   # image-plane horizontal only; depth (hip-to-wall) is OUT of scope
+    indicator: "horizontal offset of hip-center from feet-midpoint beyond threshold; shoulder-hip line rotating off wall plane (barn-door)"
+    landmarks: [11, 12, 23, 24, 27, 28]   # shoulders, hips, ankles
+    compute:
+      hip_center: "mid(23,24)"
+      feet_mid: "mid(27,28)"
+      horiz_offset: "abs(x(hip_center) - x(feet_mid)) / shoulder_width"
+      trigger: "horiz_offset > threshold"
+      claim_boundary: "HORIZONTAL image axis ONLY — do not infer weight-on-arms via depth"
+    severity: yellow
+    visual_overlay: "plumb line from COM + green base-of-support zone"
+    audio_cue_fa: "وزنت رو ببر روی پاها؛ هیپ رو بچرخون به دیوار"
+    evidence: [Climbing_com_hips, Boulderflash_positioning]
+    mvp_reason: "head-on skeletal geometry is robust; 'weight over feet' is the heart of safe technique"
+
+# DEFERRED (scientifically important, NOT reliable on a single head-on camera) — do NOT ship as live alerts:
+deferred:
+  - id: knee_valgus
+    reason: "valgus index valid ONLY with a strictly frontal dedicated camera; off-axis = projection artifact"
+    needs: "dedicated frontal camera or multi-cam"
+  - id: hip_to_wall_distance
+    reason: "pure depth quantity; not recoverable from single head-on camera"
+    needs: "side-view second phone (highest-value upgrade)"
+  - id: wrist_tfcc_pattern
+    reason: "ulnar/radial deviation + pronation not observable; wrist is least-reliable keypoint when gripping"
+  - id: finger_crimp_load
+    reason: "no finger keypoints; grip force invisible — the #1 climbing injury is out of camera scope"
+  - id: trunk_hip_rotation
+    reason: "out-of-plane rotation; ambiguous head-on"
